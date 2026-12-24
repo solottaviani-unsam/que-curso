@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>QueCurso – Planificador de correlativas</title>
-<meta name="claude:search" content="QueCurso es un planificador de carrera universitaria: elegís tu carrera, marcás el estado de cada materia y ves qué podés cursar según las correlativas y en cuántos cuatrimestres terminás. Permite cargar un plan nuevo desde Excel, CSV o PDF. Diseño celeste y naranja, adaptable a celular y computadora; parecido a correlativas.com.ar.">
 <meta name="theme-color" content="#2b87d1">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <style>
@@ -87,12 +88,18 @@ main{padding:10px 10px 50px}.hi img{height:28px}
 .t{min-height:76px}.stats{grid-template-columns:1fr 1fr}
 input,select,textarea{font-size:16px}.ctl label{display:block;width:100%}.ctl select{width:100%}
 td,th{padding:6px 4px;font-size:.8rem}.sts button{padding:10px 8px}}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:#eceef1;border-radius:12px;padding:4px}.tabs button{border:0;background:transparent;padding:11px;border-radius:9px;font-weight:600;color:var(--mut)}.tabs button.on{background:#fff;color:var(--blue);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.menu select{width:100%;padding:14px}.rm{display:flex;align-items:center;gap:8px;font-size:.9rem;color:var(--mut)}.rm input{width:auto;padding:0}
+.gb{display:flex;align-items:center;justify-content:center;gap:10px;padding:13px;font-weight:600;background:#fff}.or{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:.8rem}.or:before,.or:after{content:"";flex:1;height:1px;background:var(--bd)}.lk{border:0;background:none;color:var(--blue);text-align:right;padding:0;font-size:.85rem}
+.err{color:#c2410c}.lo{background:transparent;border:0;color:var(--mut);text-decoration:underline;margin-top:6px}
+.sy{position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));font-size:.72rem;background:var(--card);border:1px solid var(--bd);border-radius:20px;padding:3px 10px;color:var(--mut);z-index:15}.sy:empty{display:none}
+#dr .lo{margin-top:auto;text-align:left;padding:12px 14px}
 </style>
 </head>
 <body>
 <header id="hd"><div class="hi"><div class="hl"><button class="mb" id="mb" onclick="tg()" aria-label="Abrir menú" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="3" rx="1.5"/><rect x="3" y="10.5" width="18" height="3" rx="1.5"/><rect x="3" y="16" width="18" height="3" rx="1.5"/></svg></button><button class="lgb" onclick="go('home')" aria-label="Ir al inicio"><img id="lg1" alt="QueCurso"></button></div></div></header>
 <div id="dv" onclick="tg(0)"></div>
-<aside id="dr" aria-label="Menú"><div class="dh"><button class="lgb" onclick="go('home')" aria-label="Ir al inicio"><img id="lg3" alt="QueCurso"></button><button class="xb" onclick="tg(0)" aria-label="Cerrar menú">✕</button></div><div class="dn" id="dun"></div><nav id="nav"></nav></aside>
+<aside id="dr" aria-label="Menú"><div class="dh"><button class="lgb" onclick="go('home')" aria-label="Ir al inicio"><img id="lg3" alt="QueCurso"></button><button class="xb" onclick="tg(0)" aria-label="Cerrar menú">✕</button></div><div class="dn" id="dun"></div><nav id="nav"></nav><button class="lo" onclick="logout()">Cerrar sesión</button></aside><div class="sy" id="sy"></div>
 <main id="app"></main>
 <div id="ov" onclick="if(event.target==this)cl()"><div id="sh"></div></div>
 <script>
@@ -118,15 +125,70 @@ var TUPI=[
 {id:'para',n:'Paradigmas de Programación',c:6,h:64,p:['alg3'],f:['alg2'],r:['alg3']}];
 var S=['Sin cursar','Cursando ahora','Recursar','Cursada aprobada (debo final)','Final aprobado','Promocionada'];
 var SH=['Sin cursar','Cursando','Recursar','Debo final','Aprobada','Promocionada'];
-var CAREERS=[{id:'tupi',name:'Tecnicatura en Programación',mats:TUPI},{id:'redes',name:'Tecnicatura en Redes',mats:null}];
 function ls(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
 function sv(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
-ls('qc-custom',[]).forEach(function(c){var e=CAREERS.filter(function(x){return x.id==c.id})[0];if(e){e.mats=c.mats;e.name=c.name}else CAREERS.push(c)});
-var U=ls('qc-user',{name:'',career:''}),ALL=ls('qc-st',{}),cfg=ls('qc-cfg',{n:3,d:1}),NT=ls('qc-notas',{}),nt={},NP=ls('qc-parc',{}),TM=ls('qc-temas',{}),np={};
-var M=[],by={},st={},car=null,view='menu',selC=U.career,impOpen=false,cur=null,curMode='m',msgT='';
+var CFG=window.QC_CONFIG||{},sb=null,SESS=null,PROF=null,PLANS=[],RECOV=false;
+var cfg=ls('qc-cfg',{n:3,d:1}),U={name:''},M=[],by={},st={},nt={},np={},TM={},car=null,view='load',selU='',selP='',authMode='in',impOpen=false,cur=null,curMode='m',msgT='',syT=null;
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function setCareer(id){car=CAREERS.filter(function(c){return c.id==id})[0];M=car.mats;by={};M.forEach(function(m){by[m.id]=m});st=ALL[id]||{};nt=NT[id]||{};np=NP[id]||{}}
-function save(){ALL[car.id]=st;NT[car.id]=nt;NP[car.id]=np;sv('qc-st',ALL);sv('qc-notas',NT);sv('qc-parc',NP);sv('qc-cfg',cfg)}
+function gv(id){var e=document.getElementById(id);return e?e.value:''}
+function rem(){return ls('qc-rem',true)}
+var AS={getItem:function(k){try{return localStorage.getItem(k)||sessionStorage.getItem(k)}catch(e){return null}},
+ setItem:function(k,v){try{var a=rem()?localStorage:sessionStorage,b=rem()?sessionStorage:localStorage;a.setItem(k,v);b.removeItem(k)}catch(e){}},
+ removeItem:function(k){try{localStorage.removeItem(k);sessionStorage.removeItem(k)}catch(e){}}};
+/* Los planes los cargan otras personas: se limpian antes de usarlos */
+function cid(s){return String(s==null?'':s).replace(/[^A-Za-z0-9_-]/g,'').slice(0,40)}
+function cleanMats(a){
+ if(!Array.isArray(a))return [];var seen={};
+ var out=a.slice(0,200).map(function(m,i){m=m||{};var id=cid(m.id)||('m'+i);if(seen[id])id=id+'_'+i;seen[id]=1;
+  return{id:id,n:String(m.n||'Materia').slice(0,120),c:Math.max(1,Math.min(20,Math.round(+m.c||1))),h:Math.max(0,Math.min(2000,+m.h||0)),p:m.p,f:m.f,r:m.r,
+   t:Array.isArray(m.t)?m.t.slice(0,60).map(function(x){return String(x).slice(0,200)}):[]}});
+ out.forEach(function(m){['p','f','r'].forEach(function(k){m[k]=(Array.isArray(m[k])?m[k]:[]).map(cid).filter(function(x){return seen[x]&&x!=m.id})})});
+ return out}
+function errMsg(e){return 'No se pudo conectar con la base de datos'+(e&&e.message?': '+e.message:'.')}
+function authErr(e){var m=String((e&&e.message)||'');
+ if(/invalid login/i.test(m))return 'Email o contraseña incorrectos.';
+ if(/already registered/i.test(m))return 'Ese email ya tiene una cuenta. Ingresá con tu contraseña.';
+ if(/not confirmed/i.test(m))return 'Confirmá tu email antes de ingresar (revisá tu bandeja).';
+ if(/rate limit/i.test(m))return 'Demasiados intentos. Probá de nuevo en unos minutos.';
+ return m||'No se pudo completar la operación.'}
+function setSy(t){var e=document.getElementById('sy');if(e)e.textContent=t}
+async function push(){
+ syT=null;if(!car||!sb||!SESS)return;
+ try{var r=await sb.from('progreso').upsert({user_id:SESS.user.id,plan_id:car.id,estados:st,notas:nt,parciales:np,temas:TM,actualizado:new Date().toISOString()});
+  if(r.error)throw r.error;setSy('Guardado en la nube ☁')}catch(e){setSy('No se pudo guardar. Revisá tu conexión.')}}
+function save(){sv('qc-cfg',cfg);if(!car||!sb||!SESS)return;setSy('Guardando…');clearTimeout(syT);syT=setTimeout(push,700)}
+async function loadPlans(){
+ var r=await sb.from('planes').select('id,universidad,carrera').order('universidad').order('carrera');
+ if(r.error)throw r.error;PLANS=r.data||[]}
+async function openPlan(id){
+ var r=await sb.from('planes').select('id,universidad,carrera,mats').eq('id',id).single();if(r.error)throw r.error;
+ var p=r.data;car={id:p.id,universidad:p.universidad,carrera:p.carrera,name:p.carrera+' · '+p.universidad,mats:cleanMats(p.mats)};
+ M=car.mats;by={};M.forEach(function(m){by[m.id]=m});
+ var q=await sb.from('progreso').select('*').eq('user_id',SESS.user.id).eq('plan_id',id).maybeSingle();if(q.error)throw q.error;
+ var d=q.data||{};st=d.estados||{};nt=d.notas||{};np=d.parciales||{};TM=d.temas||{};
+ if(PROF.plan_actual!=id){PROF.plan_actual=id;await sb.from('perfiles').update({plan_actual:id}).eq('id',SESS.user.id)}}
+async function afterLogin(){
+ view='load';render();
+ try{var uid=SESS.user.id,r=await sb.from('perfiles').select('*').eq('id',uid).maybeSingle();if(r.error)throw r.error;PROF=r.data;
+  if(!PROF){var um=SESS.user.user_metadata||{},nn=um.nombre||um.full_name||um.name||'Estudiante';
+   var ins=await sb.from('perfiles').insert({id:uid,nombre:String(nn).slice(0,40)}).select().single();if(ins.error)throw ins.error;PROF=ins.data}
+  U.name=PROF.nombre;await loadPlans();
+  var cp=PLANS.filter(function(p){return p.id==PROF.plan_actual})[0];
+  if(cp){await openPlan(cp.id);view='home'}else view='onb';
+ }catch(e){view='err';msgT=errMsg(e)}
+ render()}
+async function boot(){
+ if(!CFG.url||!CFG.key){view='setup';render();return}
+ if(!window.supabase){view='err';msgT='No se pudo cargar la librería de la base de datos. Revisá tu conexión.';render();return}
+ sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{storage:AS,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'pkce'}});
+ sb.auth.onAuthStateChange(function(ev,s){if(ev=='PASSWORD_RECOVERY'){RECOV=true;SESS=s;view='newpw';render()}});
+ render();
+ try{var r=await sb.auth.getSession();SESS=r.data.session}catch(e){SESS=null}
+ if(location.search||location.hash){try{history.replaceState(null,'',location.pathname)}catch(e){}}
+ if(RECOV){view='newpw';render();return}
+ if(!SESS){view='auth';render();return}
+ await afterLogin()}
+
 function g(id){return st[id]||0}
 function curs(id){return g(id)>=3}
 function fin(id){return g(id)>=4}
@@ -136,29 +198,104 @@ function deps(id){return M.filter(function(m){return m.p.indexOf(id)>-1||m.f.ind
 function setN(id,v){v=String(v).replace(',','.').trim();if(v===''||isNaN(+v))delete nt[id];else nt[id]=Math.max(0,Math.min(10,+v));save();render()}
 function setS(id,v){st[id]=+v;if(+v<4)delete nt[id];save();render();if(cur)(curMode=='f'?openF:openM)(cur)}
 
-/* ---------- menú ---------- */
-function goMenu(){tg(0);view='menu';selC=U.career;impOpen=false;render()}
-function pick(id){selC=id;var c=CAREERS.filter(function(x){return x.id==id})[0];impOpen=!c.mats;msgT=c.mats?'':'Esta carrera todavía no está cargada. Subí su plan (Excel, CSV o PDF) para usarla.';render()}
-function enter(){
- var n=document.getElementById('nm').value.trim(),c=CAREERS.filter(function(x){return x.id==selC})[0];
- if(!c){msgT='Elegí una carrera.';render();return}
- if(!c.mats){msgT='Primero cargá el plan de esa carrera.';impOpen=true;render();return}
- U={name:n||'Estudiante',career:c.id};sv('qc-user',U);setCareer(c.id);view='home';msgT='';render();window.scrollTo(0,0)}
-function renderMenu(){
- var h='<div class="hero"><img id="lg2" alt="QueCurso" src="'+LOGO+'"><p>Elegí tu carrera para ver tus correlativas</p></div><div class="menu">';
- CAREERS.forEach(function(c){h+='<button class="cb'+(selC==c.id?' sel':'')+'" onclick="pick(\''+c.id+'\')"><span>'+esc(c.name)+'</span>'+(c.mats?'':'<span class="bd">Cargar plan</span>')+'</button>'});
- h+='<button class="cb add" onclick="impOpen=!impOpen;msgT=\'\';render()">＋ Ingrese sus materias correlativas</button>';
- h+='<input id="nm" placeholder="Tu nombre" value="'+esc(U.name)+'" maxlength="40"><button class="pr" style="padding:14px" onclick="enter()">Ingresar</button>';
- h+='<div class="mut" style="text-align:center">Sin contraseña: tu avance queda guardado en este dispositivo.</div></div>';
- if(impOpen)h+='<div class="card imp"><h2>Cargar un plan de estudios</h2>'+
-  '<label class="mut">Nombre de la carrera</label><input id="cn" style="width:100%;margin:4px 0 10px" placeholder="Ej: Tecnicatura en Redes" value="'+esc(selC&&!CAREERS.filter(function(x){return x.id==selC})[0].mats?CAREERS.filter(function(x){return x.id==selC})[0].name:'')+'">'+
-  '<input type="file" id="fl" accept=".xlsx,.xls,.csv,.txt,.pdf" onchange="onFile(this)" style="width:100%">'+
-  '<p class="mut"><b>Excel o CSV</b> con las columnas: <code>Cuatrimestre</code> <code>Materia</code> <code>Horas</code> <code>Cursar (cursada aprobada)</code> <code>Cursar (final aprobado)</code> <code>Rendir final (final aprobado)</code>. Las correlativas se escriben con el nombre de la materia, separadas por coma. Opcional: columna <code>Temas</code> separados por punto y coma.<br><b>PDF</b> (o un Excel con otro formato): Claude lee el documento y arma el plan; revisá el resultado.</p>'+
-  '<div id="imsg" class="mut"></div></div>';
- if(msgT&&!impOpen)h+='<p class="mut" style="text-align:center;color:#c2410c">'+esc(msgT)+'</p>';
- document.getElementById('app').innerHTML=h;
- if(impOpen&&msgT)document.getElementById('imsg').textContent=msgT;
-}
+/* ---------- acceso y carrera ---------- */
+function hero(sub){return '<div class="hero"><img alt="QueCurso" src="'+LOGO+'">'+(sub?'<p>'+sub+'</p>':'')+'</div>'}
+var GSVG='<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.5 5.8c4.4-4.1 6.8-10.1 6.8-17.2z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
+function loc(){return location.origin+location.pathname}
+function say(t){msgT=t;var e=document.getElementById('amsg');if(e)e.textContent=t;return false}
+function setAuth(m){authMode=m;msgT='';render()}
+function renderAuth(){
+ var reg=authMode=='up';
+ document.getElementById('app').innerHTML=hero('Planificá tu carrera: tus correlativas y tu avance, en cualquier dispositivo')+
+ '<div class="menu"><div class="tabs"><button class="'+(!reg?'on':'')+'" onclick="setAuth(\'in\')">Ingresar</button><button class="'+(reg?'on':'')+'" onclick="setAuth(\'up\')">Registrarme</button></div>'+
+ (reg?'<input id="an" placeholder="Tu nombre" maxlength="40" autocomplete="name">':'')+
+ '<input id="ae" type="email" placeholder="Email" autocomplete="email">'+
+ '<input id="ap" type="password" placeholder="Contraseña" autocomplete="'+(reg?'new-password':'current-password')+'">'+
+ (reg?'<input id="ap2" type="password" placeholder="Repetir contraseña" autocomplete="new-password">':'')+
+ '<label class="rm"><input type="checkbox" id="ar"'+(rem()?' checked':'')+'> Mantener la sesión iniciada</label>'+
+ '<button class="pr" style="padding:14px" onclick="doAuth()">'+(reg?'Crear cuenta':'Ingresar')+'</button>'+
+ (!reg?'<button class="lk" onclick="forgot()">¿Olvidaste tu contraseña?</button>':'')+
+ (CFG.google?'<div class="or"><span>o</span></div><button class="gb" onclick="doGoogle()">'+GSVG+' Continuar con Google</button>':'')+
+ '<div class="mut err" id="amsg">'+esc(msgT)+'</div></div>'}
+async function doAuth(){
+ var reg=authMode=='up',em=gv('ae').trim(),pw=gv('ap'),nn=reg?gv('an').trim():'';
+ function bad(t){msgT=t;var e=document.getElementById('amsg');if(e)e.textContent=t;return false}
+ sv('qc-rem',!!document.getElementById('ar').checked);
+ if(!/^\S+@\S+\.\S+$/.test(em))return bad('Ingresá un email válido.');
+ if(pw.length<6)return bad('La contraseña debe tener al menos 6 caracteres.');
+ if(reg&&!nn)return bad('Ingresá tu nombre.');
+ if(reg&&pw!==gv('ap2'))return bad('Las contraseñas no coinciden.');
+ bad(reg?'Creando tu cuenta…':'Ingresando…');
+ try{var r=reg?await sb.auth.signUp({email:em,password:pw,options:{data:{nombre:nn}}}):await sb.auth.signInWithPassword({email:em,password:pw});
+  if(r.error)throw r.error;
+  if(!r.data.session){authMode='in';msgT='Cuenta creada. Revisá tu email para confirmarla y después ingresá.';render();return}
+  SESS=r.data.session;await afterLogin()
+ }catch(e){bad(authErr(e))}}
+async function logout(){
+ if(syT){clearTimeout(syT);await push()}
+ try{await sb.auth.signOut()}catch(e){}
+ SESS=null;PROF=null;car=null;st={};nt={};np={};TM={};M=[];by={};U={name:''};authMode='in';msgT='';tg(0);view='auth';render()}
+function renderSetup(){
+ document.getElementById('app').innerHTML=hero('')+'<div class="card imp"><h2>Falta conectar la base de datos</h2><p class="mut">Abrí el archivo <code>config.js</code> y pegá la URL y la clave <b>anon</b> de tu proyecto de Supabase. Los pasos están en el archivo <code>README.md</code>.</p></div>'}
+function renderMsg(){
+ document.getElementById('app').innerHTML=hero('')+(view=='err'?'<div class="card imp"><h2>Algo salió mal</h2><p class="mut">'+esc(msgT)+'</p><p><button class="pr" onclick="boot()">Reintentar</button> '+(SESS?'<button onclick="logout()">Cerrar sesión</button>':'')+'</p></div>':'<p class="mut" style="text-align:center">Cargando…</p>')}
+function unis(){var s={};PLANS.forEach(function(p){s[p.universidad]=1});return Object.keys(s).sort(function(a,b){return a.localeCompare(b,'es')})}
+function onU(v){selU=v;selP='';render()}
+function onP(v){selP=v}
+function renderOnb(){
+ var us=unis(),cs=PLANS.filter(function(p){return p.universidad==selU}).sort(function(a,b){return a.carrera.localeCompare(b.carrera,'es')});
+ var h=hero('Elegí tu universidad y tu carrera')+'<div class="menu">';
+ if(!us.length)h+='<div class="mut" style="text-align:center">Todavía no hay carreras cargadas. Cargá la tuya para empezar.</div>';
+ else h+='<select id="su" onchange="onU(this.value)"><option value="">Universidad…</option>'+us.map(function(u){return '<option value="'+esc(u)+'"'+(u==selU?' selected':'')+'>'+esc(u)+'</option>'}).join('')+'</select>'+
+  '<select id="sc" onchange="onP(this.value)"'+(selU?'':' disabled')+'><option value="">Carrera…</option>'+cs.map(function(p){return '<option value="'+esc(p.id)+'"'+(p.id==selP?' selected':'')+'>'+esc(p.carrera)+'</option>'}).join('')+'</select>'+
+  '<button class="pr" style="padding:14px" onclick="chooseP()">Continuar</button>';
+ h+='<button class="cb add" onclick="impOpen=!impOpen;msgT=\'\';render()">＋ Mi carrera no está: cargarla</button>';
+ if(car)h+='<button onclick="go(\'home\')">Volver</button>';
+ h+='<button class="lo" onclick="logout()">Cerrar sesión</button>';
+ if(msgT&&!impOpen)h+='<p class="mut err" style="text-align:center">'+esc(msgT)+'</p>';
+ h+='</div>';
+ if(impOpen)h+='<div class="card imp"><h2>Cargar un plan de estudios</h2><p class="mut">Cada universidad tiene su propio plan, aunque la carrera se llame igual. Una vez cargado, queda disponible para todas las personas.</p>'+
+  '<label class="mut">Universidad</label><input id="pu" list="ul" style="width:100%;margin:4px 0 10px" maxlength="120" placeholder="Ej: Universidad Nacional de..."><datalist id="ul">'+us.map(function(u){return '<option value="'+esc(u)+'">'}).join('')+'</datalist>'+
+  '<label class="mut">Carrera</label><input id="cn" style="width:100%;margin:4px 0 10px" maxlength="120" placeholder="Ej: Tecnicatura en Redes">'+
+  '<input type="file" id="fl" accept=".xlsx,.xls,.csv,.txt" onchange="onFile(this)" style="width:100%">'+
+  '<p class="mut"><b>Excel o CSV</b> con las columnas: <code>Cuatrimestre</code> <code>Materia</code> <code>Horas</code> <code>Cursar (cursada aprobada)</code> <code>Cursar (final aprobado)</code> <code>Rendir final (final aprobado)</code>. Las correlativas se escriben con el nombre de la materia, separadas por coma. Opcional: columna <code>Temas</code> separados por punto y coma. El PDF solo se puede leer dentro de claude.ai.</p>'+
+  '<p><button onclick="useEx()">Usar el plan de ejemplo (Tecnicatura en Programación)</button></p><div id="imsg" class="mut">'+esc(msgT)+'</div></div>';
+ document.getElementById('app').innerHTML=h}
+async function chooseP(){
+ if(!selP){msgT='Elegí una universidad y una carrera.';render();return}
+ view='load';render();
+ try{await openPlan(selP);view='home';msgT=''}catch(e){view='onb';msgT=errMsg(e)}
+ render();window.scrollTo(0,0)}
+function goMenu(){tg(0);view='onb';selU=car?car.universidad:'';selP=car?car.id:'';impOpen=false;msgT='';render();loadPlans().then(render).catch(function(){})}
+async function createPlan(un,cn,mats){
+ var id=null,ok=cleanMats(mats);
+ var r=await sb.from('planes').insert({universidad:un,carrera:cn,mats:ok,creado_por:SESS.user.id}).select('id').single();
+ if(r.error){
+  if(r.error.code=='23505'){await loadPlans();var k=function(s){return norm(s)};var f=PLANS.filter(function(p){return k(p.universidad)==k(un)&&k(p.carrera)==k(cn)})[0];
+   if(!f)throw r.error;id=f.id;msgT='Esa carrera ya estaba cargada para esa universidad: usamos el plan existente.'}
+  else throw r.error}
+ else id=r.data.id;
+ await loadPlans();await openPlan(id);view='home';impOpen=false;render();window.scrollTo(0,0)}
+async function useEx(){
+ var un=gv('pu').trim(),cn=gv('cn').trim();
+ if(!un||!cn){im('Primero completá la universidad y la carrera.');return}
+ try{im('Guardando el plan…');await createPlan(un,cn,TUPI)}catch(e){im('No pude cargar el plan: '+(e&&e.message?e.message:'error'))}}
+
+async function doGoogle(){
+ sv('qc-rem',!!document.getElementById('ar').checked);say('Abriendo Google…');
+ try{var r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:loc()}});if(r.error)throw r.error}catch(e){say(authErr(e))}}
+async function forgot(){
+ var em=gv('ae').trim();if(!/^\S+@\S+\.\S+$/.test(em))return say('Escribí tu email arriba y volvé a tocar “¿Olvidaste tu contraseña?”.');
+ say('Enviando…');
+ try{var r=await sb.auth.resetPasswordForEmail(em,{redirectTo:loc()});if(r.error)throw r.error;say('Si ese email tiene una cuenta, te enviamos un enlace para elegir una contraseña nueva.')}catch(e){say(authErr(e))}}
+function renderNewpw(){
+ document.getElementById('app').innerHTML=hero('Elegí una contraseña nueva')+'<div class="menu"><input id="n1" type="password" placeholder="Contraseña nueva" autocomplete="new-password"><input id="n2" type="password" placeholder="Repetir contraseña" autocomplete="new-password"><button class="pr" style="padding:14px" onclick="setPw()">Guardar contraseña</button><div class="mut err" id="amsg">'+esc(msgT)+'</div></div>'}
+async function setPw(){
+ var a=gv('n1'),b=gv('n2');
+ if(a.length<6)return say('La contraseña debe tener al menos 6 caracteres.');
+ if(a!==b)return say('Las contraseñas no coinciden.');
+ say('Guardando…');
+ try{var r=await sb.auth.updateUser({password:a});if(r.error)throw r.error;RECOV=false;msgT='';await afterLogin()}catch(e){say(authErr(e))}}
 
 /* ---------- importar ---------- */
 function im(t){var e=document.getElementById('imsg');if(e)e.textContent=t;msgT=t}
@@ -191,18 +328,17 @@ function build(raw,name){
  mats.forEach(function(m,i){var o=out[i];o.p=ids(m.p);o.f=ids(m.f);o.r=m.r==null?o.p.slice():ids(m.r);o.p=o.p.filter(function(x){return x!=o.id});o.f=o.f.filter(function(x){return x!=o.id});o.r=o.r.filter(function(x){return x!=o.id})});
  return{mats:out,miss:miss}}
 async function onFile(inp){
- var f=inp.files[0];if(!f)return;im('Leyendo '+f.name+'…');
- try{var name=(document.getElementById('cn').value||'').trim()||f.name.replace(/\.[^.]+$/,''),ext=f.name.split('.').pop().toLowerCase(),rows=null,text='';
-  if(ext=='pdf')text=await pdfText(f);
-  else if(ext=='csv'||ext=='txt'){text=await f.text();rows=csvRows(text)}
-  else{await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');var wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]];rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});text=XLSX.utils.sheet_to_csv(ws)}
-  var raw=rows?fromRows(rows):null;
-  if(!raw){im('Interpretando el plan con Claude…');raw=await fromAI(text)}
-  var b=build(raw,name),ex=CAREERS.filter(function(c){return c.id==selC&&!c.mats})[0];
-  if(ex){ex.mats=b.mats;ex.name=name;saveCustom()}else{var c={id:'c'+Date.now(),name:name,mats:b.mats};CAREERS.push(c);selC=c.id;saveCustom()}
-  impOpen=false;msgT='Plan cargado: '+b.mats.length+' materias'+(b.miss?' ('+b.miss+' correlativas no se reconocieron, revisalas).':'.');render();
+ var f=inp.files[0];if(!f)return;
+ var un=gv('pu').trim(),cn=gv('cn').trim();
+ if(!un||!cn){im('Primero completá la universidad y la carrera.');inp.value='';return}
+ im('Leyendo '+f.name+'…');
+ try{var ext=f.name.split('.').pop().toLowerCase(),rows=null;
+  if(ext=='pdf')throw new Error('El PDF solo se puede leer dentro de claude.ai. Usá Excel o CSV.');
+  if(ext=='csv'||ext=='txt')rows=csvRows(await f.text());
+  else{await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');var wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]];rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''})}
+  var raw=fromRows(rows);if(!raw)throw new Error('No encontré la columna Materia. Revisá el formato indicado.');
+  var b=build(raw,cn);im('Guardando el plan…');await createPlan(un,cn,b.mats);
  }catch(e){im('No pude cargar el plan: '+(e&&e.message?e.message:'error'))}}
-function saveCustom(){sv('qc-custom',CAREERS.filter(function(c){return c.id!='tupi'&&c.mats}));}
 
 /* ---------- planificación ---------- */
 function height(){var h={};function H(id){if(h[id]!=null)return h[id];h[id]=1;var k=0;M.forEach(function(m){if(m.p.indexOf(id)>-1||m.f.indexOf(id)>-1)k=Math.max(k,H(m.id))});return h[id]=k+1}M.forEach(function(m){H(m.id)});return h}
@@ -285,10 +421,10 @@ sem:['Procesos e hilos','Sincronización (mutex y semáforos)','Condiciones de c
 phm:['Control de versiones con Git','Desarrollo web y APIs REST','Testing automatizado','Contenedores e integración continua','Frameworks modernos de frontend','Buenas prácticas de código'],
 proy:['Ciclo de vida del software','Metodologías ágiles (Scrum)','Relevamiento de requisitos','Diseño y arquitectura','Gestión de proyectos y equipos','Documentación y entrega'],
 para:['Paradigma imperativo','Programación orientada a objetos','Programación funcional','Programación lógica','Programación concurrente y reactiva','Comparación de paradigmas']};
-function temasOf(id){var o=(TM[car.id]||{})[id];if(o)return o;var m=by[id];if(m.t&&m.t.length)return m.t;return car.id=='tupi'?(TEMAS[id]||[]):[]}
-function isDef(id){return !((TM[car.id]||{})[id])&&car.id=='tupi'&&!(by[id].t&&by[id].t.length)}
+function temasOf(id){var o=TM[id];if(o)return o;var m=by[id];if(m.t&&m.t.length)return m.t;return TEMAS[id]||[]}
+function isDef(id){return !TM[id]&&!!TEMAS[id]&&!(by[id].t&&by[id].t.length)}
 function setP(id,i,v){v=String(v).replace(',','.').trim();var a=(np[id]||[null,null,null]).slice();a[i]=(v===''||isNaN(+v))?null:Math.max(0,Math.min(10,+v));np[id]=a;save()}
-function saveT(id,reset){TM[car.id]=TM[car.id]||{};if(reset)delete TM[car.id][id];else TM[car.id][id]=document.getElementById('tt').value.split('\n').map(function(x){return x.trim()}).filter(Boolean);sv('qc-temas',TM);openF(id)}
+function saveT(id,reset){if(reset)delete TM[id];else TM[id]=document.getElementById('tt').value.split('\n').map(function(x){return x.trim()}).filter(Boolean).slice(0,60);save();openF(id)}
 function ni(l,v,fn,dis){return '<label class="mut" style="display:block">'+l+'<input type="number" min="0" max="10" step="0.5" '+(dis?'disabled ':'')+'value="'+(v!=null?v:'')+'" placeholder="—" onchange="'+fn+'"></label>'}
 function openF(id){
  cur=id;curMode='f';var m=by[id],a=np[id]||[],tm=temasOf(id),h='<h2>'+esc(m.n)+'</h2><div class="mut">Cuatrimestre '+m.c+(m.h?' · '+m.h+' hs':'')+'</div><h3 class="fh">Estado</h3><div class="sts" style="margin-top:0">';
@@ -305,25 +441,29 @@ function renderMats(){
  var h='<div class="sec" style="margin-top:6px"><h1 style="font-size:1.4rem">Materias</h1><div class="mut">'+esc(car.name)+' · Tocá una materia para ver sus temas, cargar tus notas y cambiar su estado.</div></div><div class="legend">'+SH.map(function(x,i){return '<span class="lg s'+i+'">'+x+'</span>'}).join('')+'</div>';
  nc.forEach(function(c){h+='<div class="sec"><h2>Cuatrimestre '+c+'</h2><div class="grid sq">'+M.filter(function(m){return m.c==c}).map(function(m){return tile(m,{fi:1,nolock:1})}).join('')+'</div></div>'});
  document.getElementById('app').innerHTML=h}
-function saveU(){var n=document.getElementById('un').value.trim();U.name=n||'Estudiante';sv('qc-user',U);render()}
+async function saveU(){var n=gv('un').trim()||'Estudiante';U.name=n;try{var r=await sb.from('perfiles').update({nombre:n}).eq('id',SESS.user.id);if(r.error)throw r.error}catch(e){}render()}
 function renderUser(){
  var done=0,hs=0,hd=0,deb=0,cu=0,ns=[];
  M.forEach(function(m){hs+=m.h;var s=g(m.id);if(s>=4){done++;hd+=m.h;if(nt[m.id]!=null)ns.push(nt[m.id])}if(s==3)deb++;if(s==1)cu++});
  var prom=ns.length?(ns.reduce(function(a,b){return a+b},0)/ns.length).toFixed(2):'—';
- var h='<div class="sec" style="margin-top:6px"><h1 style="font-size:1.4rem">Usuario</h1></div><div class="card"><h2>Mis datos</h2><label class="mut">Nombre</label><div class="ctl" style="margin:4px 0 12px"><input id="un" maxlength="40" value="'+esc(U.name)+'"><button class="pr" onclick="saveU()">Guardar</button></div><div><b>Carrera:</b> '+esc(car.name)+'</div><p><button onclick="goMenu()">Cambiar carrera</button></p><div class="mut">Tus datos y tu avance se guardan en este dispositivo.</div></div>'+
+ var h='<div class="sec" style="margin-top:6px"><h1 style="font-size:1.4rem">Usuario</h1></div><div class="card"><h2>Mis datos</h2><label class="mut">Nombre</label><div class="ctl" style="margin:4px 0 12px"><input id="un" maxlength="40" value="'+esc(U.name)+'"><button class="pr" onclick="saveU()">Guardar</button></div>'+
+ '<div><b>Email:</b> '+esc(SESS.user.email||'')+'</div><div><b>Universidad:</b> '+esc(car.universidad)+'</div><div><b>Carrera:</b> '+esc(car.carrera)+'</div><p><button onclick="goMenu()">Cambiar carrera</button> <button onclick="logout()">Cerrar sesión</button></p><div class="mut">Tus datos y tu avance se guardan en la nube, asociados a tu cuenta. La contraseña no se guarda en la base de datos de la app.</div></div>'+
  '<div class="sec"><h2>Resumen</h2><div class="stats"><div class="stat"><b>'+done+'/'+M.length+'</b>materias aprobadas</div><div class="stat"><b>'+(hs?Math.round(hd/hs*100):0)+'%</b>de la carrera'+(hs?' ('+hd+' de '+hs+' hs)':'')+'</div><div class="stat"><b>'+prom+'</b>promedio ('+ns.length+' con nota)</div><div class="stat"><b>'+deb+'</b>deben final</div><div class="stat"><b>'+cu+'</b>cursando ahora</div></div></div>'+
- '<details class="sec card"><summary><b>Copia de seguridad de mi progreso</b></summary><p class="mut">Copiá este texto para pasar tu avance a otro dispositivo, o pegá uno guardado.</p><textarea id="ex" spellcheck="false">'+esc(JSON.stringify({e:st,n:nt,p:np}))+'</textarea><p><button class="pr" onclick="imp()">Cargar este progreso</button> <button onclick="rst()">Borrar todo</button> <span class="mut" id="bm"></span></p></details>';
+ '<details class="sec card"><summary><b>Copia de seguridad de mi progreso</b></summary><p class="mut">Copiá este texto para guardarlo o pegá uno guardado.</p><textarea id="ex" spellcheck="false">'+esc(JSON.stringify({e:st,n:nt,p:np}))+'</textarea><p><button class="pr" onclick="imp()">Cargar este progreso</button> <button onclick="rst()">Borrar todo</button> <span class="mut" id="bm"></span></p></details>';
  document.getElementById('app').innerHTML=h}
 function tg(o){var d=document.getElementById('dr'),v=document.getElementById('dv'),on=o===undefined?!d.classList.contains('on'):!!o;d.classList.toggle('on',on);v.classList.toggle('on',on);document.getElementById('mb').setAttribute('aria-expanded',on?'true':'false')}
 function go(v){cl();tg(0);view=v;render();window.scrollTo(0,0)}
 function render(){
- var hd=document.getElementById('hd');document.getElementById('lg1').src=LOGO;document.getElementById('lg3').src=LOGO;document.getElementById('dun').textContent=(view!='menu'&&car)?'Hola '+U.name+' · '+car.name:'';hd.className=view!='menu'?'on':'';
+ var hd=document.getElementById('hd'),inApp=['home','corr','mats','user'].indexOf(view)>-1&&!!car;
+ document.getElementById('lg1').src=LOGO;document.getElementById('lg3').src=LOGO;
+ hd.className=inApp?'on':'';
+ document.getElementById('dun').textContent=inApp?'Hola '+U.name+' · '+car.name:'';
  var nv=[['user','Usuario'],['corr','Correlativas'],['mats','Materias']];
  document.getElementById('nav').innerHTML=nv.map(function(x){return '<button class="'+(view==x[0]?'on':'')+'" onclick="go(\''+x[0]+'\')">'+x[1]+'</button>'}).join('');
- if(view=='home'||view=='corr')renderHome();else if(view=='mats')renderMats();else if(view=='user')renderUser();else renderMenu()}
+ if(view=='home'||view=='corr')renderHome();else if(view=='mats')renderMats();else if(view=='user')renderUser();else if(view=='auth')renderAuth();else if(view=='onb')renderOnb();else if(view=='setup')renderSetup();else if(view=='newpw')renderNewpw();else renderMsg()}
 document.addEventListener('keydown',function(e){if(e.key=='Escape'){cl();tg(0)}});
-(function(){var c=CAREERS.filter(function(x){return x.id==U.career&&x.mats})[0];if(c&&U.name){setCareer(c.id);view='home'}render()})();
-if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}
+window.addEventListener('pagehide',function(){if(syT){clearTimeout(syT);push()}});
+boot();
 </script>
 </body>
 </html>
